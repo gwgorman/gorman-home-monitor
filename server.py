@@ -90,7 +90,7 @@ class Monitor:
         if alerts.get('data'):alerts={**alerts,'data':[a for a in alerts['data'] if a['expires']>time.time()]}
         try:waterguru=json.loads((CONFIG/'waterguru-reading.json').read_text())
         except (OSError,ValueError):waterguru={'state':'unavailable','message':'WaterGuru connection not configured','data':{}}
-        return {**sources,'waterguru':waterguru,'alerts':alerts,'location':LOCATION,'timezone':str(TZ),'station':self.station.snapshot(),'flights':flights,'space':self.space.snapshot(),'now':time.time()}
+        return {**sources,'garage':self.meross.snapshot(),'waterguru':waterguru,'alerts':alerts,'location':LOCATION,'timezone':str(TZ),'station':self.station.snapshot(),'flights':flights,'space':self.space.snapshot(),'now':time.time()}
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -102,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         if host not in HOSTS:
             return self.reply(b'Use the office monitor hostname',403,'text/plain')
         path=self.path.split('?')[0]
+        if path=='/api/garage':return self.reply(json.dumps(self.server.monitor.meross.snapshot(),allow_nan=False).encode(),200,'application/json')
         if path=='/api/space':return self.reply(json.dumps(self.server.monitor.space.snapshot(),allow_nan=False).encode(),200,'application/json')
         if path=='/api/status':return self.reply(json.dumps(self.server.monitor.snapshot(),allow_nan=False).encode(),200,'application/json')
         if path.startswith('/radar/'):
