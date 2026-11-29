@@ -4,7 +4,9 @@ const $=id=>document.getElementById(id);
 const returnTargets={'kitchen':'http://pidakboard.local:8765/','kitchen-local':'http://127.0.0.1:8765/','kitchen-localhost':'http://localhost:8765/'};
 const returnTarget=returnTargets[new URLSearchParams(location.search).get('return')];
 if(returnTarget){const back=document.querySelector('header .button');back.href=returnTarget;back.textContent='← Kitchen display';document.querySelector('header .brand').href=returnTarget;}
-let snapshot={},selected='',collection='Christmas',pending=null,pendingSince=0,busy=false,lastFavorites='',lastRooms='',polling=false;
+const remembered=key=>{try{return localStorage.getItem('gorman.music.'+key)||'';}catch{return '';}};
+const remember=(key,value)=>{try{localStorage.setItem('gorman.music.'+key,value);}catch{}};
+let snapshot={},selected=remembered('room'),collection=remembered('collection')||'Christmas',pending=null,pendingSince=0,busy=false,lastFavorites='',lastRooms='',polling=false;
 const requestedChristmas=['Holly','Holiday Traditions','Jolly Christmas',"’70s/’80s Holidays","Rockin’ Xmas",'Cool Jazz Christmas'];
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -13,19 +15,22 @@ function message(text,error=false){$('action-status').textContent=text;$('action
 function controls(){const available=room()?.state==='live'&&!busy&&snapshot.enabled;$('room').disabled=!snapshot.rooms?.length||busy;for(const id of ['play-pause','mute','volume','group','whole-house','ungroup'])$(id).disabled=!available;for(const b of document.querySelectorAll('.station-tile'))b.disabled=!available||b.dataset.playable!=='true';$('refresh').disabled=busy;}
 function render(){
  const rooms=snapshot.rooms||[];
- if(!selected||!rooms.some(r=>r.id===selected))selected=snapshot.default_room||'';
- const sig=JSON.stringify(rooms.map(r=>[r.id,r.name]));
- if(sig!==lastRooms){$('room').replaceChildren(...rooms.map(r=>{const o=node('option',r.name);o.value=r.id;return o;}));lastRooms=sig;}
+ if(!selected&&rooms.length){selected=snapshot.default_room||'';remember('room',selected);}
+ const missing=selected&&!rooms.some(r=>r.id===selected);
+ const sig=JSON.stringify([rooms.map(r=>[r.id,r.name]),selected]);
+ if(sig!==lastRooms){$('room').replaceChildren(...rooms.map(r=>{const o=node('option',r.name);o.value=r.id;return o;}));if(missing){const o=node('option','Saved room (unavailable)');o.value=selected;o.disabled=true;$('room').append(o);}lastRooms=sig;}
  $('room').value=selected;
  $('connection').textContent=!snapshot.enabled?'Music controls disabled':snapshot.state==='live'?rooms.length+' Sonos rooms · '+(snapshot.favorites||[]).length+' saved favorites':snapshot.state==='discovering'?'Discovering Sonos…':'Sonos discovery unavailable · refresh to retry';
- const current=room();$('playing-room').textContent=(current?.name||'Choose a room').toUpperCase();
+ const current=room(),fresh=current?.state==='live';
+ $('playing-label').textContent=!fresh?'CHECKING ROOM':current.playback==='PLAYING'?'PLAYING ON':current.playback==='PAUSED_PLAYBACK'?'PAUSED ON':'SELECTED ROOM';
+ $('playing-room').textContent=(fresh?(['PLAYING','PAUSED_PLAYBACK'].includes(current.playback)&&current.members?.length?current.members.join(' · '):current.name):(current?.name||'Choose a room')).toUpperCase();
  const grouped=(current?.members?.length||0)>1;
- $('group-summary').textContent=current?grouped?'Grouped: '+current.members.join(' · '):'Separate room · playback stays here':'No rooms found yet.';
+ $('group-summary').textContent=current?grouped?'Grouped: '+current.members.join(' · '):'Separate room · playback stays here':missing?'Your saved room is unavailable. Choose another room to control it.':'No rooms found yet.';
  $('ungroup').hidden=!grouped;
  $('station-name').textContent=current?.station||'SONOS';
  $('track-title').textContent=current?.track?.title||(current?.state==='unavailable'?'Room unavailable':'Choose a favorite');
  $('track-artist').textContent=[current?.track?.artist,current?.track?.album].filter(Boolean).join(' · ')||'Music continues when you return to the dashboard.';
- $('playback-state').textContent=current?.state==='unavailable'?'Last reading unavailable · controls paused':(current?.playback||'Checking playback').replaceAll('_',' ');
+ $('playback-state').textContent=current?.state==='unavailable'?'Room unavailable · controls paused':current?.state==='refreshing'?'Refreshing playback from Sonos…':missing?'Saved room unavailable':(current?.playback||'Checking playback').replaceAll('_',' ');
  $('play-pause').textContent=current?.playback==='PLAYING'?'Pause':'Play';$('mute').textContent=current?.muted?'Unmute':'Mute';
  if(document.activeElement!==$('volume')&&typeof current?.volume==='number'){$('volume').value=current.volume;$('volume-value').textContent=current.volume+'%';}
  const art=current?.art||'';if(art&&$('art').getAttribute('src')!==art){$('art').src=art;$('art').hidden=false;$('art-placeholder').hidden=true;}else if(!art){$('art').hidden=true;$('art-placeholder').hidden=false;}
@@ -47,8 +52,8 @@ async function command(action,extra={}){if(busy)return;busy=true;controls();mess
 function choose(dialog){return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true});dialog.returnValue='cancel';dialog.showModal();});}
 async function transport(action,extra={}){if(busy||!room())return;let scope='room';if(room().members?.length>1){$('scope-title').textContent=action==='pause'?'Pause which rooms?':'Where should this play?';$('scope-members').textContent=room().members.join(' · ');scope=await choose($('scope-dialog'));if(!['room','group'].includes(scope))return;}await command(action,{...extra,scope});}
 async function grouping(whole=false){if(busy||!room())return;const target=room();$('group-title').textContent=whole?'Play throughout the house?':'Add rooms to this group';$('group-choices').replaceChildren();for(const r of snapshot.rooms||[]){const label=node('label'),input=node('input');input.type='checkbox';input.value=r.id;const existing=r.coordinator===target.coordinator;input.checked=whole||existing;input.disabled=whole||existing;label.append(input,node('span',r.name+(existing?' · already grouped':'')));$('group-choices').append(label);}const answer=await choose($('group-dialog'));if(answer!=='apply')return;const rooms=[...$('group-choices').querySelectorAll('input:checked')].map(i=>i.value);await command(whole?'whole_house':'join',{rooms,confirm:true});}
-$('room').onchange=()=>{selected=$('room').value;message('Room selected. Playback unchanged.');refresh();};
-for(const b of document.querySelectorAll('[data-collection]'))b.onclick=()=>{collection=b.dataset.collection;render();};
+$('room').onchange=()=>{selected=$('room').value;remember('room',selected);render();message('Room selected. Playback unchanged.');refresh();};
+for(const b of document.querySelectorAll('[data-collection]'))b.onclick=()=>{collection=b.dataset.collection;remember('collection',collection);render();};
 $('play-pause').onclick=()=>transport(room()?.playback==='PLAYING'?'pause':'play');$('mute').onclick=()=>command('mute',{value:!room()?.muted});
 $('volume').oninput=()=>{$('volume-value').textContent=$('volume').value+'%';};$('volume').onchange=()=>command('volume',{value:Number($('volume').value)});
 $('refresh').onclick=()=>command('refresh');$('group').onclick=()=>grouping();$('whole-house').onclick=()=>grouping(true);

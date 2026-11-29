@@ -168,7 +168,13 @@ repeats every five minutes or by explicit refresh. Only recently viewed rooms
 receive four-second playback polling. Commands validate discovered room IDs and
 saved favorite IDs; favorites retain their original service metadata server-side.
 
-Office is selected by name when present. Transport changes on a grouped room ask
+The last selected room and collection are remembered in this browser. On the
+first visit, Office is selected by name when present. A missing saved room is
+shown as unavailable rather than silently switching control to another room.
+Reopening requests a fresh Sonos playback reading before enabling controls;
+periodic room discovery does not refresh an old playback timestamp. The playing
+label lists the full current group for playing/paused audio and does not claim
+stopped audio is playing. Transport changes on a grouped room ask
 for **This room only** (separate it first) or **Current group**. Volume and mute are
 room-local. Group rooms and Whole house require confirmation, preserve individual
 room volumes and may replace music in rooms being added. No grouping happens on

@@ -57,6 +57,24 @@ class SonosTests(unittest.TestCase):
     def test_failed_poll_retains_track_but_marks_unavailable(self):
         c,a,b=self.setup_controller();c.poll('office');a.get_current_track_info=Mock(side_effect=OSError());c.poll('office')
         self.assertEqual(c.rooms['office']['state'],'unavailable');self.assertEqual(c.rooms['office']['track']['title'],'Song')
+    def test_returning_view_requires_fresh_playback_not_discovery_timestamp(self):
+        import time
+        c,a,b=self.setup_controller()
+        c.rooms['office'].update({'updated':time.time(),'playback_updated':time.time()-60,'playback':'PLAYING'})
+        c.next_poll=999999999999
+        result=c.snapshot('office')
+        row=next(x for x in result['rooms'] if x['id']=='office')
+        self.assertEqual(row['state'],'refreshing')
+        self.assertEqual(c.next_poll,0)
+        self.assertEqual(c.rooms['office']['state'],'live')
+        c.poll('office')
+        fresh=next(x for x in c.snapshot('office')['rooms'] if x['id']=='office')
+        self.assertEqual(fresh['state'],'live')
+        self.assertGreater(fresh['playback_updated'],time.time()-2)
+    def test_room_failure_is_not_misrepresented_as_refreshing(self):
+        c,a,b=self.setup_controller();c.rooms['office']['state']='unavailable'
+        row=next(x for x in c.snapshot('office')['rooms'] if x['id']=='office')
+        self.assertEqual(row['state'],'unavailable')
     def test_collections(self):
         self.assertEqual(collection('80s on 8'),"’80s");self.assertEqual(collection("70s/80s Holidays"),'Christmas');self.assertEqual(collection('Sonos Presents'),'All favorites')
 

@@ -60,8 +60,12 @@ class SonosController:
             self.state='live';self.updated=time.time()
     def snapshot(self,room=None):
         with self.lock:
-            if room in self.players:self.interest[room]=self.clock()
+            if room in self.players:
+                if self.clock()-self.interest.get(room,-1000)>10:self.next_poll=0
+                self.interest[room]=self.clock()
             rooms=sorted(copy.deepcopy(list(self.rooms.values())),key=lambda x:x['name'].lower())
+            for row in rooms:
+                if row.get('state')=='live' and time.time()-row.get('playback_updated',0)>12:row['state']='refreshing'
             default=next((x['id'] for x in rooms if x['name'].lower()=='office'),rooms[0]['id'] if rooms else None)
             favorites=[]
             for uid,item in self.favorites.items():
@@ -151,7 +155,7 @@ class SonosController:
             if not art.startswith(('http://','https://')):art=''
             row={'id':uid,'name':player.player_name,'coordinator':target.uid,
                  'members':sorted(x.player_name for x in group.members if x.is_visible),
-                 'volume':player.volume,'muted':player.mute,'state':'live','updated':time.time(),
+                 'volume':player.volume,'muted':player.mute,'state':'live','updated':time.time(),'playback_updated':time.time(),
                  'playback':transport.get('current_transport_state','UNKNOWN'),'station':str(station or 'Sonos')[:200],
                  'track':{k:str(track.get(k,'') or '')[:500] for k in ('title','artist','album')},'art':art}
             with self.lock:self.rooms[uid]={**self.rooms.get(uid,{}),**row}
