@@ -1,5 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
+// Enumerated return targets, never an arbitrary redirect supplied in a URL.
+const returnTargets={'kitchen':'http://pidakboard.local:8765/','kitchen-local':'http://127.0.0.1:8765/','kitchen-localhost':'http://localhost:8765/'};
+const returnTarget=returnTargets[new URLSearchParams(location.search).get('return')];
+if(returnTarget){const back=document.querySelector('header .button');back.href=returnTarget;back.textContent='← Kitchen display';document.querySelector('header .brand').href=returnTarget;}
 let snapshot={},selected='',collection='Christmas',pending=null,pendingSince=0,busy=false,lastFavorites='',lastRooms='',polling=false;
 const requestedChristmas=['Holly','Holiday Traditions','Jolly Christmas',"’70s/’80s Holidays","Rockin’ Xmas",'Cool Jazz Christmas'];
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};

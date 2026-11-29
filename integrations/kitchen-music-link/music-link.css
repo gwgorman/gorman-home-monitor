@@ -1,0 +1,2 @@
+/* Optional music controls: no layout or rotation changes to the kitchen view. */
+.music-link{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid #edbd8540;border-radius:6px;font-size:11px;color:var(--muted);white-space:nowrap}.music-link span{color:var(--accent)}.music-link:hover,.music-link:focus-visible{color:var(--text);border-color:var(--accent);background:#edbd8510}@media(max-width:850px){.music-link{padding:0 9px;font-size:11px}}
