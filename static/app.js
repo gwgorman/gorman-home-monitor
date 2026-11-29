@@ -189,3 +189,6 @@ for(const [i,name]of pages.entries()){const b=el('button',name);b.onclick=()=>{p
 
 // Persistent, read-only garage warnings shared by household displays.
 {const script=document.createElement("script");script.src="/garage-warnings.js";document.head.append(script);}
+
+// Manual music controls stay outside automatic monitor rotation.
+{const b=el('button','Music ♫');b.onclick=()=>{location.href='/music.html';};$('nav').append(b);}

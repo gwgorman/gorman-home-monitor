@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent read-only office monitor with optional private Meross credentials."""
+"""Office monitor with optional local Sonos controls and private Meross credentials."""
 import datetime as dt
 import ipaddress
 import json
@@ -10,10 +10,12 @@ from pathlib import Path
 import threading
 import time
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 from meross_status import MerossStatus, apply_device_config
 from alexa_status import read_alexa_snapshot
+from office_sonos import SonosController
 import office_telemetry
 from flight_telemetry import FlightTelemetryService
 from satellite_telemetry import SatelliteTelemetryService
@@ -37,11 +39,12 @@ class Monitor:
     def __init__(self):
         self.lock=threading.RLock();self.stop=threading.Event();self.sources={}
         self.meross=MerossStatus(CONFIG/'meross-credentials.json')
+        self.music=SonosController()
         self.station=office_telemetry.TelemetryService(history_path=CONFIG/'weather-history.json')
         self.flights=FlightTelemetryService();self.flights.set_weather_enabled(True)
         self.space=SatelliteTelemetryService(cache_dir=str(CONFIG/'space-cache'))
     def start(self):
-        self.station.start();self.flights.start();self.space.start();self.meross.start()
+        self.station.start();self.flights.start();self.space.start();self.meross.start();self.music.start()
         for name,interval,job in [('kitchen',30,lambda:read(KITCHEN_URL)),('alerts',60,self.alerts),('forecast',600,self.forecast)]:
             threading.Thread(target=self.worker,args=(name,interval,job),daemon=True).start()
     def worker(self,name,interval,job):
@@ -94,14 +97,20 @@ class Monitor:
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
-    def do_GET(self):
+    def allowed(self):
         peer=ipaddress.ip_address(self.client_address[0])
         if not (peer.is_loopback or peer in LAN):
-            return self.reply(b'Household network only',403,'text/plain')
+            self.reply(b'Household network only',403,'text/plain');return False
         host=self.headers.get('Host','').lower()
         if host not in HOSTS:
-            return self.reply(b'Use the office monitor hostname',403,'text/plain')
+            self.reply(b'Use the office monitor hostname',403,'text/plain');return False
+        return True
+    def do_GET(self):
+        if not self.allowed():return
         path=self.path.split('?')[0]
+        if path=='/api/music':
+            room=parse_qs(urlsplit(self.path).query).get('room',[None])[0]
+            return self.reply(json.dumps(self.server.monitor.music.snapshot(room)).encode(),200,'application/json')
         if path=='/api/garage':return self.reply(json.dumps(self.server.monitor.meross.snapshot(),allow_nan=False).encode(),200,'application/json')
         if path=='/api/space':return self.reply(json.dumps(self.server.monitor.space.snapshot(),allow_nan=False).encode(),200,'application/json')
         if path=='/api/status':return self.reply(json.dumps(self.server.monitor.snapshot(),allow_nan=False).encode(),200,'application/json')
@@ -117,6 +126,21 @@ class Handler(BaseHTTPRequestHandler):
         try:body=target.read_bytes()
         except OSError:return self.reply(b'',404,'text/plain')
         return self.reply(body,200,{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'}.get(target.suffix,'application/octet-stream'))
+    def do_POST(self):
+        if not self.allowed():return
+        if self.path!='/api/music':return self.reply(b'Not found',404,'text/plain')
+        origin=self.headers.get('Origin','')
+        if origin not in {'http://'+h for h in HOSTS}|{'https://'+h for h in HOSTS}:
+            return self.reply(b'Use the local Music page',403,'text/plain')
+        try:
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<=4096:raise ValueError('Invalid request size')
+            if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('Expected JSON')
+            data=json.loads(self.rfile.read(length))
+            token=self.server.monitor.music.submit(data)
+            return self.reply(json.dumps({'id':token,'state':'pending'}).encode(),202,'application/json')
+        except (ValueError,TypeError) as exc:
+            return self.reply(json.dumps({'error':str(exc)[:150]}).encode(),400,'application/json')
     def reply(self,body,status,kind):
         self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body)
 
@@ -124,4 +148,4 @@ if __name__=='__main__':
     os.umask(0o077)
     monitor=Monitor();httpd=ThreadingHTTPServer(('0.0.0.0',8780),Handler);httpd.monitor=monitor;monitor.start()
     try:httpd.serve_forever()
-    finally:monitor.stop.set();monitor.station.stop();monitor.flights.stop();monitor.space.stop();httpd.server_close()
+    finally:monitor.stop.set();monitor.station.stop();monitor.flights.stop();monitor.space.stop();monitor.music.stop();httpd.server_close()

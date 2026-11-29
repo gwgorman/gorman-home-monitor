@@ -2,7 +2,7 @@
 
 Designed and built by **Greg Gorman with Max (OpenAI Codex)**.
 
-An always-on Raspberry Pi office display: local weather, aircraft with a permanently enabled radar overlay, sky positions, household sensors, cold storage, pool/spa, lake levels and batteries. Twelve pages rotate automatically; a weather-alert band appears for active alerts or unavailable alert updates. Read-only views are available to other devices on the configured home network.
+An always-on Raspberry Pi office display: local weather, aircraft with a permanently enabled radar overlay, sky positions, household sensors, cold storage, pool/spa, lake levels and batteries. Fourteen monitoring pages rotate automatically; a weather-alert band appears for active alerts or unavailable alert updates. Monitoring views are read-only. A manually opened Music page offers local Sonos control to devices on the configured home network.
 
 ## Features
 
@@ -15,7 +15,7 @@ An always-on Raspberry Pi office display: local weather, aircraft with a permane
 - Visible report ages, unknown values instead of invented zeroes, and paginated device/battery inventories.
 - Compact monitoring interface: grouped house summaries, filled/dark switch symbols, battery indicators and red attention states. Hourly weather shows the next six hours in six chronological rows; the complete five-day outlook remains on one page. Weather station readings, wind compass, pressure history, solar gauges and lightning share one page. Ten detailed aircraft tapes and four overhead satellites and six upcoming passes fit beside their plots. Country flags identify launch origin, matching the original console. House and battery layouts mirror the working console, with 12 house cards per category (Sonos and Thermal & Pool), 24 matching compact cards for On / Off and Security, and 12 segmented battery cards per view. Security emphasizes the primary state and shows temperature as secondary text. Device lists slide every 10 seconds inside each 30-second section, with Previous/Next tile-page arrows for manual navigation, including while paused. Main sections crossfade; tile pages slide across their full width in the direction of navigation, with the pager anchored above the alert/status area, with transitions suppressed for routine refreshes and reduced-motion preferences; radar annotations remain compact. Automatic browser recovery and persistent Wi-Fi power-save fix.
 
-No MQTT dependency, photos, calendars, party controls, GPIO actions or sound. No dependency on the party display application. The kitchen API remains a separate runtime dependency for household devices; weather, aircraft and space collectors run independently.
+No MQTT dependency, photos, calendars, party controls or GPIO actions. The monitor itself emits no sound; the optional Music page controls existing Sonos speakers. No dependency on the party display application. The kitchen API remains a separate runtime dependency for household devices; weather, aircraft and space collectors run independently.
 
 ## Installation
 
@@ -151,3 +151,55 @@ The collector exports only allowlisted household status fields; it does not expo
 ### Wine-cellar sensor replacement (November 2026)
 
 The wine-cellar climate reading now comes from YoLink. Retire the SmartThings aliases `wine cellar temp`, `old wine cellar temp` and `old wine cellar temperature` via the private `device-tiles.json` exclusion list, retaining the separate Wine Fridge. Kitchen must include wine-cellar YoLink sensors in its API and use that source for its climate card and attention checks; the source update is preserved in [the kitchen migration patch](deploy/migrations/kitchen-wine-cellar-yolink.patch). Set the replacement device's private YoLink name override to `Wine Cellar` on the kitchen and kiosk hosts. PiDisplay1 inherits the kitchen reading, including its native 0–4 battery level. This changes display monitoring only, not SmartThings app notification settings.
+
+## Local Sonos music dashboard
+
+Open **Music ♫** in the monitor navigation, or `/music.html`. This page is manual
+and never enters the unattended monitoring rotation. Dashboard returns to normal
+monitoring; playback continues independently on Sonos. Christmas, ’80s and All
+Favorites collections use actual Sonos favorites. Missing requested stations stay
+disabled, with instructions to save them in Sonos first. SiriusXM credentials and
+stream URLs are never supplied by the browser.
+
+Local discovery and commands use [SoCo](https://soco.readthedocs.io/en/stable/).
+`office_sonos.py` owns a bounded worker/command queue. HTTP reads use cached
+room/favorite/track data; network calls stay out of request handlers. Discovery
+repeats every five minutes or by explicit refresh. Only recently viewed rooms
+receive four-second playback polling. Commands validate discovered room IDs and
+saved favorite IDs; favorites retain their original service metadata server-side.
+
+Office is selected by name when present. Transport changes on a grouped room ask
+for **This room only** (separate it first) or **Current group**. Volume and mute are
+room-local. Group rooms and Whole house require confirmation, preserve individual
+room volumes and may replace music in rooms being added. No grouping happens on
+startup, navigation or discovery. Live-radio skip is deliberately absent.
+
+Music POST actions require the configured trusted LAN/Host and an exact allowed
+Origin, plus JSON and a bounded body. They return a queued command ID; UI reports
+success or failure from actual completion. This is household LAN control, not an
+internet-facing authenticated music service. No changes to existing sensor/API
+credentials are required. `HOME_MONITOR_MUSIC_ENABLED=0` disables commands and
+discovery; `HOME_MONITOR_MUSIC_CHRISTMAS=0` hides the seasonal collection after a
+service restart.
+
+### Validation and rollback
+
+```sh
+.venv/bin/python -m unittest discover -s tests
+node --check static/music.js
+```
+
+The Sonos tests cover group scope, topology changes, room-local controls, preserved
+volumes, bounded queueing, unknown targets/favorites, stale reads and HTTP Origin
+checks. Visual checks at 1920×1080 and 720px width found no horizontal overflow;
+whole-house dialog cancellation issued no command. Real read-only discovery found
+eight rooms and four saved favorites on initial installation. No requested SiriusXM
+stations were saved yet, so station playback remains pending those additions. An
+unchanged-volume command completed successfully; whole-house playback was not
+tested or started.
+
+Before deployment, preserve the current application (excluding its virtualenv)
+with owner-only permissions. Restore those files and restart `home-monitor.service`
+for rollback; the optional installed SoCo package can remain unused. Backups and
+private deployment inventory belong outside this public repository. Existing
+deployed garage warnings were preserved as a separate baseline commit.

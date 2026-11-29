@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+const pages=await (await fetch('http://127.0.0.1:19227/json/list')).json();const page=pages.find(p=>p.type==='page'&&p.url.includes('music.html'));if(!page)throw Error('Preview page missing');
+const ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});let seq=0;const requests=new Map();
+ws.onmessage=e=>{const d=JSON.parse(e.data);if(requests.has(d.id)){const [r,j]=requests.get(d.id);requests.delete(d.id);d.error?j(Error(JSON.stringify(d.error))):r(d.result);}};
+const call=(method,params={})=>new Promise((r,j)=>{const id=++seq;requests.set(id,[r,j]);ws.send(JSON.stringify({id,method,params}));});
+async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;}
+try{
+ await call('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+ const summary=await evaluate(`(async()=>{const end=Date.now()+30000;while((snapshot.rooms||[]).length<1&&Date.now()<end)await new Promise(r=>setTimeout(r,200));return {roomCount:snapshot.rooms?.length,favorites:snapshot.favorites?.length,selected:room()?.name,grouped:room()?.members,missingTiles:document.querySelectorAll('.station-tile.unavailable').length,overflow:document.documentElement.scrollWidth>innerWidth,belowFold:document.documentElement.scrollHeight>innerHeight};})()`);console.log(JSON.stringify(summary));
+ const shot=await call('Page.captureScreenshot',{format:'png'});fs.mkdirSync('verification',{recursive:true});fs.writeFileSync('verification/music-christmas.png',Buffer.from(shot.data,'base64'));
+ const result=await evaluate(`(async()=>{document.querySelector('[data-collection="’80s"]').click();const eighties={count:document.querySelectorAll('.station-tile').length,missing:document.querySelectorAll('.station-tile.unavailable').length};document.querySelector('[data-collection="All favorites"]').click();const all=[...document.querySelectorAll('.station-tile strong')].map(x=>x.textContent);document.getElementById('whole-house').click();const confirm=document.getElementById('group-dialog').open;document.getElementById('group-dialog').close('cancel');document.querySelector('[data-collection="Christmas"]').click();return {eighties,all,groupingConfirmation:confirm,pendingCommands:pending};})()`);console.log(JSON.stringify(result));
+ await call('Emulation.setDeviceMetricsOverride',{width:720,height:1100,deviceScaleFactor:1,mobile:false});const mobile=await evaluate('({horizontalOverflow:document.documentElement.scrollWidth>innerWidth})');console.log(JSON.stringify(mobile));
+ const small=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync('verification/music-narrow.png',Buffer.from(small.data,'base64'));
+}finally{ws.close();}

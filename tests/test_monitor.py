@@ -8,7 +8,7 @@ import server
 
 class MonitorTests(unittest.TestCase):
     def test_expired_alerts_removed_and_radar_bytes_not_exposed(self):
-        m=server.Monitor.__new__(server.Monitor);m.lock=threading.RLock()
+        m=server.Monitor.__new__(server.Monitor);m.lock=threading.RLock();m.meross=SimpleNamespace(snapshot=lambda:{})
         m.sources={'alerts':{'state':'live','data':[{'expires':time.time()-2},{'expires':time.time()+60}]}}
         m.station=SimpleNamespace(snapshot=lambda:{})
         m.space=SimpleNamespace(snapshot=lambda:{})
