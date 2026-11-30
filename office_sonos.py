@@ -18,7 +18,7 @@ def collection(title):
 
 
 class SonosController:
-    ACTIONS={'favorite','play','pause','volume','mute','join','whole_house','ungroup','refresh'}
+    ACTIONS={'favorite','play','pause','volume','mute','join','whole_house','ungroup','refresh','stop_all'}
     def __init__(self,discover=None,clock=time.monotonic):
         self.enabled=os.environ.get('HOME_MONITOR_MUSIC_ENABLED','1')!='0'
         self.christmas=os.environ.get('HOME_MONITOR_MUSIC_CHRISTMAS','1')!='0'
@@ -82,7 +82,7 @@ class SonosController:
         if not isinstance(data,dict) or data.get('action') not in self.ACTIONS:raise ValueError('Unknown music action')
         action=data['action'];room=data.get('room')
         with self.lock:
-            if action!='refresh' and room not in self.players:raise ValueError('Choose an available Sonos room')
+            if action not in ('refresh','stop_all') and room not in self.players:raise ValueError('Choose an available Sonos room')
             if action=='favorite' and data.get('favorite') not in self.favorites:raise ValueError('Favorite is unavailable; refresh favorites')
             if action=='volume' and (type(data.get('value')) is not int or not 0<=data['value']<=100):raise ValueError('Volume must be 0–100')
             if action=='mute' and type(data.get('value')) is not bool:raise ValueError('Mute must be true or false')
@@ -100,6 +100,7 @@ class SonosController:
     def apply(self,cmd):
         action=cmd['action']
         if action=='refresh':self.last_discovery=-1000;return 'Refreshing rooms and favorites'
+        if action=='stop_all':return self.stop_all_music()
         player=self.players[cmd['room']]
         # Refresh actual topology immediately before any transport change.
         if action in ('favorite','play','pause'):
@@ -137,6 +138,27 @@ class SonosController:
                     if self.players[uid].volume!=saved[uid]:self.players[uid].volume=saved[uid]
         self.poll(cmd['room'])
         return 'Sonos updated'
+    def stop_all_music(self):
+        groups={};failed=[];stopped=0;skipped=0
+        for uid,player in list(self.players.items()):
+            try:
+                target=player.group.coordinator;groups[target.uid]=target
+            except Exception:failed.append(self.rooms.get(uid,{}).get('name','Unavailable room'))
+        for uid,target in groups.items():
+            try:
+                state=target.get_current_transport_info().get('current_transport_state')
+                if state not in ('PLAYING','TRANSITIONING','PAUSED_PLAYBACK'):continue
+                if target.is_playing_tv or target.is_playing_line_in:
+                    skipped+=1;continue
+                target.stop();stopped+=1
+            except Exception:failed.append(self.rooms.get(uid,{}).get('name','Unavailable group'))
+        with self.lock:
+            for row in self.rooms.values():row['state']='refreshing'
+        self.next_poll=0
+        message='Stopped music in '+str(stopped)+' group'+('' if stopped==1 else 's')+'.'
+        if skipped:message+=' TV / line-in left playing in '+str(skipped)+' group'+('' if skipped==1 else 's')+'.'
+        if failed:raise ValueError(message+' Could not reach: '+', '.join(sorted(set(failed)))+'.')
+        return message
     def poll(self,uid):
         player=self.players[uid]
         try:

@@ -12,7 +12,7 @@ const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const room=()=>snapshot.rooms?.find(r=>r.id===selected);
 function message(text,error=false){$('action-status').textContent=text;$('action-status').classList.toggle('error',error);}
-function controls(){const available=room()?.state==='live'&&!busy&&snapshot.enabled;$('room').disabled=!snapshot.rooms?.length||busy;for(const id of ['play-pause','mute','volume','group','whole-house','ungroup'])$(id).disabled=!available;for(const b of document.querySelectorAll('.station-tile'))b.disabled=!available||b.dataset.playable!=='true';$('refresh').disabled=busy;}
+function controls(){$('stop-all').disabled=busy||!snapshot.enabled||!snapshot.rooms?.length;const available=room()?.state==='live'&&!busy&&snapshot.enabled;$('room').disabled=!snapshot.rooms?.length||busy;for(const id of ['play-pause','mute','volume','group','whole-house','ungroup'])$(id).disabled=!available;for(const b of document.querySelectorAll('.station-tile'))b.disabled=!available||b.dataset.playable!=='true';$('refresh').disabled=busy;}
 function render(){
  const rooms=snapshot.rooms||[];
  if(!selected&&rooms.length){selected=snapshot.default_room||'';remember('room',selected);}
@@ -54,6 +54,7 @@ async function transport(action,extra={}){if(busy||!room())return;let scope='roo
 async function grouping(whole=false){if(busy||!room())return;const target=room();$('group-title').textContent=whole?'Play throughout the house?':'Add rooms to this group';$('group-choices').replaceChildren();for(const r of snapshot.rooms||[]){const label=node('label'),input=node('input');input.type='checkbox';input.value=r.id;const existing=r.coordinator===target.coordinator;input.checked=whole||existing;input.disabled=whole||existing;label.append(input,node('span',r.name+(existing?' · already grouped':'')));$('group-choices').append(label);}const answer=await choose($('group-dialog'));if(answer!=='apply')return;const rooms=[...$('group-choices').querySelectorAll('input:checked')].map(i=>i.value);await command(whole?'whole_house':'join',{rooms,confirm:true});}
 $('room').onchange=()=>{selected=$('room').value;remember('room',selected);render();message('Room selected. Playback unchanged.');refresh();};
 for(const b of document.querySelectorAll('[data-collection]'))b.onclick=()=>{collection=b.dataset.collection;remember('collection',collection);render();};
+$('stop-all').onclick=()=>command('stop_all');
 $('play-pause').onclick=()=>transport(room()?.playback==='PLAYING'?'pause':'play');$('mute').onclick=()=>command('mute',{value:!room()?.muted});
 $('volume').oninput=()=>{$('volume-value').textContent=$('volume').value+'%';};$('volume').onchange=()=>command('volume',{value:Number($('volume').value)});
 $('refresh').onclick=()=>command('refresh');$('group').onclick=()=>grouping();$('whole-house').onclick=()=>grouping(true);

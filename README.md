@@ -188,6 +188,12 @@ credentials are required. `HOME_MONITOR_MUSIC_ENABLED=0` disables commands and
 discovery; `HOME_MONITOR_MUSIC_CHRISTMAS=0` hides the seasonal collection after a
 service restart.
 
+**Stop all music** is a single action independent of room selection. The worker
+reads current coordinators, stops each active music group once, and leaves grouping,
+queues and room volumes intact. TV and line-in sources are skipped. Reachability
+failures do not stop attempts on other groups; the result names any failures
+instead of claiming complete success. Opening the page never invokes this action.
+
 ### Validation and rollback
 
 ```sh

@@ -8,7 +8,7 @@ from office_sonos import SonosController,collection
 class Player:
     def __init__(self,uid,name,volume=20):
         self.uid=uid;self.player_name=name;self.volume=volume;self.mute=False;self.is_visible=True
-        self.group=SimpleNamespace(coordinator=self,members=[self]);self.play=Mock();self.pause=Mock();self.unjoin=Mock(side_effect=self.solo);self.join=Mock(side_effect=self.join_to)
+        self.group=SimpleNamespace(coordinator=self,members=[self]);self.play=Mock();self.pause=Mock();self.stop=Mock();self.is_playing_tv=False;self.is_playing_line_in=False;self.unjoin=Mock(side_effect=self.solo);self.join=Mock(side_effect=self.join_to)
     def solo(self):self.group=SimpleNamespace(coordinator=self,members=[self])
     def join_to(self,other):self.group=other.group;self.volume=70 # emulate grouping that changes volume
     def get_current_track_info(self):return {'title':'Song','artist':'Artist','uri':'private-stream','album_art':'https://example.com/art.png'}
@@ -75,6 +75,18 @@ class SonosTests(unittest.TestCase):
         c,a,b=self.setup_controller();c.rooms['office']['state']='unavailable'
         row=next(x for x in c.snapshot('office')['rooms'] if x['id']=='office')
         self.assertEqual(row['state'],'unavailable')
+    def test_stop_all_visits_each_coordinator_once_without_changing_groups_or_volumes(self):
+        c,a,b=self.setup_controller(True);message=c.apply({'action':'stop_all'})
+        b.stop.assert_called_once();a.stop.assert_not_called();a.unjoin.assert_not_called();b.join.assert_not_called()
+        self.assertEqual((a.volume,b.volume),(23,45));self.assertIn('1 group',message)
+    def test_stop_all_skips_tv_and_continues_after_failed_group(self):
+        c,a,b=self.setup_controller();a.is_playing_tv=True;b.stop.side_effect=OSError('offline')
+        with self.assertRaisesRegex(ValueError,'Could not reach: Living Room'):c.apply({'action':'stop_all'})
+        a.stop.assert_not_called();b.stop.assert_called_once()
+        a.is_playing_tv=False;b.stop.side_effect=None;c.apply({'action':'stop_all'});a.stop.assert_called_once()
+    def test_stop_all_does_not_require_selecting_a_room(self):
+        c,a,b=self.setup_controller();token=c.submit({'action':'stop_all'})
+        self.assertEqual(c.results[token]['state'],'pending');a.stop.assert_not_called()
     def test_collections(self):
         self.assertEqual(collection('80s on 8'),"’80s");self.assertEqual(collection("70s/80s Holidays"),'Christmas');self.assertEqual(collection('Sonos Presents'),'All favorites')
 
