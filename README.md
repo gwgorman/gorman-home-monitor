@@ -215,3 +215,27 @@ with owner-only permissions. Restore those files and restart `home-monitor.servi
 for rollback; the optional installed SoCo package can remain unused. Backups and
 private deployment inventory belong outside this public repository. Existing
 deployed garage warnings were preserved as a separate baseline commit.
+
+## Weather warning lights
+
+`weather_warning_lights.py` is a separate always-on user service. It polls NWS
+active alerts for the configured house coordinates every 60 seconds, 24/7, and
+requires the house to be inside the warning Polygon/MultiPolygon. Missing
+geometry, tests, cancellations, watches, expired and future alerts do not pulse.
+Only actual Tornado Warning and Severe Thunderstorm Warning alerts trigger.
+Each alert ID/sent-time pair pulses all LIFX lights red five times, then restores
+the previous state using the LIFX effect API. Durable deduplication prevents
+routine polls and service restarts from replaying a successfully handled alert.
+Failed commands retry on the next poll. This is supplementary home automation.
+
+Store `{"lifx_token":"YOUR_TOKEN"}` in the owner-only private configuration
+`~/.config/home-monitor/weather-warning-lights.json` (mode 600). Coordinates come
+from the existing runtime.env, never from repository files. Install
+`deploy/weather-warning-lights.service` under `~/.config/systemd/user/`, then
+`systemctl --user daemon-reload` and
+`systemctl --user enable --now weather-warning-lights.service`.
+Health and recent action timestamps are private in
+`weather-warning-lights-state.json`. Govee lighting is not yet implemented.
+
+Sources: [NWS API](https://www.weather.gov/documentation/services-web-api) and
+[LIFX pulse effect](https://api.developer.lifx.com/reference/pulse-effect).

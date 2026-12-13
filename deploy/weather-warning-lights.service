@@ -1,0 +1,11 @@
+[Unit]
+Description=House-specific NWS warning LIFX lights
+After=network-online.target
+[Service]
+WorkingDirectory=/home/ggorman/home-monitor
+EnvironmentFile=/home/ggorman/.config/home-monitor/runtime.env
+ExecStart=/home/ggorman/home-monitor/.venv/bin/python /home/ggorman/home-monitor/weather_warning_lights.py
+Restart=on-failure
+RestartSec=15
+[Install]
+WantedBy=default.target
