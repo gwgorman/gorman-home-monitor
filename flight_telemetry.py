@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only PiAware/SkyAware telemetry for the home monitor."""
 
+from api_retry import RetrySchedule
 import collections
 import copy
 import json
@@ -59,6 +60,7 @@ class FlightTelemetryService:
         self._weather_thread = None
         self._weather_enabled = False
         self._type_cache = {}
+        self._radar_retry = RetrySchedule(300)
         self._base_index = 0
         self._tracks = collections.defaultdict(lambda: collections.deque(maxlen=90))
         self._data = {
@@ -140,7 +142,7 @@ class FlightTelemetryService:
             weather = self._data["weather"]
             enabled = self._weather_enabled
             due = now - weather.get("updated", 0) >= 300
-        if not enabled or not due or receiver.get("lat") is None or receiver.get("lon") is None:
+        if not enabled or not due or not self._radar_retry.ready() or receiver.get("lat") is None or receiver.get("lon") is None:
             return
         zoom = 7
         center_x, center_y = _tile_xy(float(receiver["lat"]), float(receiver["lon"]), zoom)
@@ -152,12 +154,15 @@ class FlightTelemetryService:
                     tiles[(x, y)] = _bytes(NEXRAD_TEMPLATE.format(z=zoom, x=x, y=y))
         except (OSError, urllib.error.URLError) as exc:
             error = str(exc)
+            self._radar_retry.failure(exc)
+        else:
+            self._radar_retry.success()
         with self._lock:
             weather = self._data["weather"]
             weather.update(zoom=zoom, error=error or "")
             if not error:
                 weather["updated"] = now
-            if tiles:
+            if tiles and not error:
                 weather["tiles"] = tiles
 
     def _weather_loop(self):

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Office monitor with optional local Sonos controls and private Meross credentials."""
+from api_retry import RetrySchedule
 import datetime as dt
 import ipaddress
 import json
@@ -48,15 +49,16 @@ class Monitor:
         for name,interval,job in [('kitchen',30,lambda:read(KITCHEN_URL)),('alerts',60,self.alerts),('forecast',600,self.forecast)]:
             threading.Thread(target=self.worker,args=(name,interval,job),daemon=True).start()
     def worker(self,name,interval,job):
+        retry=RetrySchedule(interval)
         while not self.stop.is_set():
-            delay=interval
             try:
                 result=job()
                 with self.lock:self.sources[name]={'state':'live','updated':time.time(),'data':result}
+                retry.success()
             except Exception as exc:
                 with self.lock:self.sources[name]={**self.sources.get(name,{}),'state':'unavailable','error':type(exc).__name__}
-                delay=min(interval,15)
-            self.stop.wait(delay)
+                retry.failure(exc)
+            self.stop.wait(retry.remaining())
     def alerts(self):
         result=[]
         for entry in read(f'https://api.weather.gov/alerts/active?point={SITE_LAT},{SITE_LON}').get('features',[]):

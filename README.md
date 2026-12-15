@@ -239,3 +239,11 @@ Health and recent action timestamps are private in
 
 Sources: [NWS API](https://www.weather.gov/documentation/services-web-api) and
 [LIFX pulse effect](https://api.developer.lifx.com/reference/pulse-effect).
+
+### Cloud retry behavior
+
+NWS/forecast failures now use capped exponential backoff instead of 15-second
+retries. NEXRAD tile failures preserve the last complete tile set and delay retries
+from one minute up to an hour, honoring Retry-After. Each USGS lake and the USACE
+report has its own schedule: one failed feed never accelerates healthy feeds.
+Normal radar and forecast/lake refresh intervals remain unchanged.

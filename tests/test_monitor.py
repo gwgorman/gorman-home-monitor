@@ -90,7 +90,8 @@ class MonitorTests(unittest.TestCase):
         m.sources={'forecast':{'state':'live','updated':123,'data':{'previous':True}}}
         m.stop=Mock();m.stop.is_set.side_effect=[False,True]
         m.worker('forecast',600,Mock(side_effect=OSError('network not ready')))
-        m.stop.wait.assert_called_once_with(15)
+        self.assertEqual(m.stop.wait.call_count,1)
+        self.assertGreaterEqual(m.stop.wait.call_args.args[0],59)
         self.assertEqual(m.sources['forecast']['state'],'unavailable')
         self.assertEqual(m.sources['forecast']['updated'],123)
         self.assertEqual(m.sources['forecast']['data'],{'previous':True})

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from api_retry import RetrySchedule
+
 import collections, copy, datetime as dt, json, math, os, socket, subprocess, threading, time, urllib.request
 
 try:
@@ -340,32 +342,40 @@ class TelemetryService:
             except OSError:
                 pass
 
-    def _usgs_loop(self):
-        """Poll primary USGS feeds directly."""
-        while not self._stop.is_set():
-            failed = False
-            for source, (topic, url) in USGS_URLS.items():
-                try:
-                    request = urllib.request.Request(url, headers={"User-Agent": "home-monitor/1.0"})
-                    with urllib.request.urlopen(request, timeout=15) as response:
-                        payload = json.load(response)
-                    summary = lake_history(payload, {'lake':'08052800','trinity':'08053000','richland':'08064550'}[source])
-                    summary["source"] = "USGS DIRECT"
-                except Exception:
-                    failed = True
-                    summary = {"raw_ok": False, "error": "USGS LINK FAULT",
-                               "updated": time.time(), "source": "USGS DIRECT"}
-                self._merge_water(source, summary)
+    def _water_tick(self):
+        if not hasattr(self,'_water_retries'):
+            self._water_retries={key:RetrySchedule(USGS_REFRESH_SECONDS) for key in [*USGS_URLS,'releases']}
+        for source,(topic,url) in USGS_URLS.items():
+            retry=self._water_retries[source]
+            if not retry.ready():continue
             try:
-                request = urllib.request.Request('https://www.swf-wc.usace.army.mil/reports/fish2.htm',headers={'User-Agent':'home-monitor/1.0'})
+                request=urllib.request.Request(url,headers={'User-Agent':'home-monitor/1.0'})
+                with urllib.request.urlopen(request,timeout=15) as response:payload=json.load(response)
+                summary=lake_history(payload,{'lake':'08052800','trinity':'08053000','richland':'08064550'}[source])
+                if not summary.get('raw_ok'):raise ValueError('No valid water observations')
+                summary['source']='USGS DIRECT';retry.success()
+                self._merge_water(source,summary)
+            except Exception as exc:
+                retry.failure(exc)
+                with self._lock:
+                    current=self._data['water'].setdefault(source,{})
+                    current['error']='USGS LINK FAULT'  # Preserve observations and original timestamps.
+        retry=self._water_retries['releases']
+        if retry.ready():
+            try:
+                request=urllib.request.Request('https://www.swf-wc.usace.army.mil/reports/fish2.htm',headers={'User-Agent':'home-monitor/1.0'})
                 with urllib.request.urlopen(request,timeout=15) as response:releases=release_report(response.read().decode('utf-8',errors='replace'))
                 with self._lock:self._data['water']['releases']={'items':releases,'fetched':time.time(),'error':''}
-            except Exception:
-                with self._lock:
-                    current=self._data['water'].setdefault('releases',{'items':{}})
-                    current['error']='USACE report unavailable'
-            self._refresh_lake_temperatures()
-            self._stop.wait(30 if failed else USGS_REFRESH_SECONDS)
+                retry.success()
+            except Exception as exc:
+                retry.failure(exc)
+                with self._lock:self._data['water'].setdefault('releases',{'items':{}})['error']='USACE report unavailable'
+        self._refresh_lake_temperatures()
+
+    def _usgs_loop(self):
+        while not self._stop.is_set():
+            self._water_tick()
+            self._stop.wait(5)
 
     @staticmethod
     def _weather_timestamp(value, now):
