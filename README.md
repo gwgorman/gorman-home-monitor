@@ -251,3 +251,9 @@ Normal radar and forecast/lake refresh intervals remain unchanged.
 Radar can use the configured home coordinates while the aircraft receiver is
 offline, so receiver failure does not suppress weather downloads. Failed aircraft
 reads clear tracks and preserve the last successful timestamp instead of appearing fresh.
+
+Radar tiles are fetched over one certificate-verified persistent HTTPS connection
+per nine-tile mosaic, rather than nine new TLS handshakes. Each tile has a bounded
+read timeout and must be a PNG smaller than 2 MB; HTTP failures preserve status
+and Retry-After for the existing backoff. The complete set is published atomically.
+This is scoped to the radar transport; no global IPv4/IPv6 or TLS policy is changed.

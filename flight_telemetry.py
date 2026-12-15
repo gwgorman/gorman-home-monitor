@@ -2,6 +2,10 @@
 """Read-only PiAware/SkyAware telemetry for the home monitor."""
 
 from api_retry import RetrySchedule
+import contextlib
+import http.client
+import ssl
+import urllib.parse
 import collections
 import copy
 import json
@@ -36,10 +40,24 @@ def _optional_json(url, timeout=3):
         return {}
 
 
-def _bytes(url, timeout=5):
-    request = urllib.request.Request(url, headers={"User-Agent": "home-monitor/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+def _bytes(url, timeout=15, connection=None):
+    """Fetch a validated radar PNG, optionally sharing the mosaic's TLS connection."""
+    headers={"User-Agent":"GormanHomeMonitor/1.0 (https://ggorman.info)","Accept":"image/png"}
+    if connection is None:
+        with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=timeout) as response:
+            body=response.read(2_000_001)
+    else:
+        target=urllib.parse.urlsplit(url)
+        if target.scheme!='https' or target.hostname!=connection.host:
+            raise ValueError('Unexpected radar tile host')
+        connection.request('GET',target.path+('?' + target.query if target.query else ''),headers=headers)
+        response=connection.getresponse()
+        if response.status!=200:
+            raise urllib.error.HTTPError(url,response.status,response.reason,response.headers,None)
+        body=response.read(2_000_001)
+    if len(body)>2_000_000 or not body.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('Invalid radar PNG response')
+    return body
 
 
 def _tile_xy(lat, lon, zoom):
@@ -155,10 +173,13 @@ class FlightTelemetryService:
         tiles = {}
         error = ""
         try:
-            for x in range(center_x - 1, center_x + 2):
-                for y in range(center_y - 1, center_y + 2):
-                    tiles[(x, y)] = _bytes(NEXRAD_TEMPLATE.format(z=zoom, x=x, y=y))
-        except (OSError, urllib.error.URLError) as exc:
+            host=urllib.parse.urlsplit(NEXRAD_TEMPLATE).hostname
+            # One certificate-verified connection for the whole nine-tile mosaic.
+            with contextlib.closing(http.client.HTTPSConnection(host,timeout=15,context=ssl.create_default_context())) as connection:
+                for x in range(center_x - 1, center_x + 2):
+                    for y in range(center_y - 1, center_y + 2):
+                        tiles[(x, y)] = _bytes(NEXRAD_TEMPLATE.format(z=zoom, x=x, y=y),connection=connection)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             error = str(exc)
             self._radar_retry.failure(exc)
         else:
