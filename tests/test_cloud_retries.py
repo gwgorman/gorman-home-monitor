@@ -3,6 +3,13 @@ from unittest.mock import Mock,patch
 from flight_telemetry import FlightTelemetryService
 from office_telemetry import TelemetryService
 class CloudRetryTests(unittest.TestCase):
+ def test_radar_has_home_center_when_aircraft_receiver_is_offline(self):
+  with patch.dict('os.environ',{'HOME_MONITOR_LAT':'33','HOME_MONITOR_LON':'-96'}):s=FlightTelemetryService()
+  self.assertEqual(s.snapshot()['receiver'],{'lat':33.0,'lon':-96.0,'fallback':True})
+  s.set_weather_enabled(True)
+  with patch('flight_telemetry._bytes',return_value=b'tile') as fetch:s._refresh_weather(s.snapshot()['receiver'])
+  self.assertEqual(fetch.call_count,9);self.assertGreater(s.snapshot()['weather']['updated'],0)
+
  def test_radar_failure_retains_complete_tiles_and_does_not_retry_immediately(self):
   s=FlightTelemetryService();s.set_weather_enabled(True);s._data['weather']['tiles']={(1,1):b'old'}
   with patch('flight_telemetry._bytes',side_effect=OSError('down')) as fetch:

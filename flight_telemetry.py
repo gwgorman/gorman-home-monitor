@@ -62,12 +62,18 @@ class FlightTelemetryService:
         self._type_cache = {}
         self._radar_retry = RetrySchedule(300)
         self._base_index = 0
+        configured_receiver={}
+        try:
+            lat=float(os.environ.get('HOME_MONITOR_LAT','nan'));lon=float(os.environ.get('HOME_MONITOR_LON','nan'))
+            if math.isfinite(lat) and math.isfinite(lon) and -90<=lat<=90 and -180<=lon<=180 and (lat,lon)!=(0,0):
+                configured_receiver={'lat':lat,'lon':lon,'fallback':True}
+        except ValueError:pass
         self._tracks = collections.defaultdict(lambda: collections.deque(maxlen=90))
         self._data = {
             "updated": 0.0,
             "connected": False,
             "error": "STARTING",
-            "receiver": {},
+            "receiver": configured_receiver,
             "status": {},
             "aircraft": [],
             "weather": {"enabled": False, "updated": 0.0, "tiles": {},
@@ -228,5 +234,5 @@ class FlightTelemetryService:
                                       messages=payload.get("messages", 0), source_now=payload.get("now"))
             except (OSError, ValueError, urllib.error.URLError) as exc:
                 with self._lock:
-                    self._data.update(connected=False, error=str(exc), updated=now)
+                    self._data.update(connected=False, error=str(exc), aircraft=[])
             self._stop.wait(1.0)

@@ -247,3 +247,7 @@ retries. NEXRAD tile failures preserve the last complete tile set and delay retr
 from one minute up to an hour, honoring Retry-After. Each USGS lake and the USACE
 report has its own schedule: one failed feed never accelerates healthy feeds.
 Normal radar and forecast/lake refresh intervals remain unchanged.
+
+Radar can use the configured home coordinates while the aircraft receiver is
+offline, so receiver failure does not suppress weather downloads. Failed aircraft
+reads clear tracks and preserve the last successful timestamp instead of appearing fresh.
