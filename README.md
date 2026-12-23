@@ -223,10 +223,13 @@ active alerts for the configured house coordinates every 60 seconds, 24/7, and
 requires the house to be inside the warning Polygon/MultiPolygon. Missing
 geometry, tests, cancellations, watches, expired and future alerts do not pulse.
 Only actual Tornado Warning and Severe Thunderstorm Warning alerts trigger.
-Each alert ID/sent-time pair pulses all LIFX lights red five times, then restores
-the previous state using the LIFX effect API. Durable deduplication prevents
-routine polls and service restarts from replaying a successfully handled alert.
-Failed commands retry on the next poll. This is supplementary home automation.
+Each new alert ID/sent-time pair pulses all LIFX lights red five times, then
+restores the previous state using the LIFX effect API. The sequence repeats every
+five minutes while that warning remains active and covers the house (subject to
+the 60-second poll interval). Overlapping warnings due in one poll share a single
+sequence. Durable last-success timestamps prevent intervening polls or service
+restarts from repeating early. Expired, cancelled or removed warnings stop
+reminders; failed commands retry on the next poll. This is supplementary home automation.
 
 Store `{"lifx_token":"YOUR_TOKEN"}` in the owner-only private configuration
 `~/.config/home-monitor/weather-warning-lights.json` (mode 600). Coordinates come

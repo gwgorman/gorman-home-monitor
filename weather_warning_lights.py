@@ -1,4 +1,4 @@
-"""Always-on NWS house-polygon warnings; private LIFX credentials, durable deduplication."""
+"""Always-on NWS house-polygon warnings with durable, periodic LIFX reminders."""
 import datetime as dt
 import json
 import os
@@ -7,6 +7,7 @@ import time
 import urllib.request
 
 EVENTS = {'Tornado Warning', 'Severe Thunderstorm Warning'}
+REPEAT_SECONDS = 300
 
 def in_ring(x, y, ring):
     inside = False
@@ -60,24 +61,29 @@ class WarningLights:
         now=time.time()
         features=request(f'https://api.weather.gov/alerts/active?point={self.lat},{self.lon}').get('features',[])
         credentials=json.loads((self.config/'weather-warning-lights.json').read_text())
-        matched=0
+        matched=0;due={}
         for feature in features:
             if not qualifies(feature,self.lon,self.lat,now):continue
             matched+=1;p=feature['properties'];key=p.get('id') or feature.get('id')
             if not key:continue
-            # An update with the same NWS identifier and sent time is not a new warning.
+            # Store the last successful reminder, including across service restarts.
             key=key+'|'+p.get('sent','')
-            if key in self.state['sent']:continue
+            previous=self.state['sent'].get(key)
+            if previous is not None and now-previous < REPEAT_SECONDS:continue
+            due[key]=p['event']
+        # Overlapping warnings need only one flash sequence in this poll.
+        if due:
             response=request('https://api.lifx.com/v1/lights/all/effects/pulse',credentials['lifx_token'],
                              {'color':'red','from_color':'white','cycles':5,'period':1,'persist':False,'power_on':True})
             results=response if isinstance(response,list) else response.get('results',[])
             if not results or not any(r.get('status')=='ok' for r in results):
                 raise RuntimeError('No LIFX light accepted warning pulse')
-            self.state['sent'][key]=now
+            self.state['sent'].update({key:now for key in due})
             self.state['last_pulse']=now
-            self.state['last_event']=p['event']
+            self.state['last_event']=', '.join(sorted(set(due.values())))
             self.state['last_light_results']={s:sum(r.get('status')==s for r in results) for s in {r.get('status','unknown') for r in results}}
             save(self.path,self.state)
+            print(f'Warning lights: five red flashes; {len(due)} warning(s); {self.state["last_event"]}',flush=True)
         self.state['sent']={k:v for k,v in self.state['sent'].items() if now-v<30*86400}
         self.state.update(last_check=now,state='live',matching_warnings=matched)
         self.state.pop('error',None);save(self.path,self.state)
